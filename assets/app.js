@@ -50,20 +50,26 @@
 
   /* ─────────── التخزين ─────────── */
   function defaults() {
-    return { v: 1, year: new Date().getFullYear(), blank: true, committee: clone(SEED.committee), edits: {}, custom: [], typeTpl: {} };
+    return { v: 1, year: new Date().getFullYear(), blank: true, committee: clone(SEED.committee), edits: {}, custom: [], typeTpl: {}, ft: {}, dirty: [], rev: 0 };
   }
   function load() {
-    try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v === 1) return Object.assign(defaults(), s); } catch (e) { /* ignore */ }
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY));
+      if (s && s.v === 1) {
+        const st = Object.assign(defaults(), s);
+        // بيانات قديمة قبل المزامنة: نعطي كل قسم معدَّل تاريخ تعديله حتى يُرفع للفريق
+        for (const [id, e] of Object.entries(st.edits)) if (!st.ft['e:' + id]) st.ft['e:' + id] = e.t || 1;
+        return st;
+      }
+    } catch (e) { /* ignore */ }
     return defaults();
   }
   /* الحفظ فوري عند كل تعديل (بدون تأخير) حتى لا يضيع أي تغيير عند إغلاق الصفحة أو تحديثها */
-  let storageOk = true, savedT;
+  let storageOk = true;
   function save() {
     try {
       localStorage.setItem(KEY, JSON.stringify(S));
       storageOk = true;
-      const ind = $('#saveInd');
-      if (ind) { ind.hidden = false; ind.classList.remove('pop'); void ind.offsetWidth; ind.classList.add('pop'); clearTimeout(savedT); savedT = setTimeout(() => (ind.hidden = true), 1600); }
     } catch (e) {
       if (storageOk) toast('تعذّر الحفظ في هذا المتصفح — احفظ نسخة احتياطية من الإعدادات');
       storageOk = false;
@@ -74,6 +80,198 @@
     try { const k = KEY + '-test'; localStorage.setItem(k, '1'); const ok = localStorage.getItem(k) === '1'; localStorage.removeItem(k); return ok; }
     catch (e) { return false; }
   }
+
+
+  /* ═══════════ المزامنة بين أعضاء الفريق ═══════════
+     كل قسم/إعداد حقل مستقل له تاريخ تعديل؛ الأحدث يفوز. التعديلات تُحفظ محلياً فوراً
+     ثم تُرفع للخادم خلال ثانية، وتُجلب تعديلات بقية الأعضاء كل 25 ثانية. */
+  const ME_KEY = KEY + '-me';
+  const me = (() => { try { return Object.assign({ name: '', pin: '' }, JSON.parse(localStorage.getItem(ME_KEY))); } catch (e) { return { name: '', pin: '' }; } })();
+  const saveMe = () => { try { localStorage.setItem(ME_KEY, JSON.stringify(me)); } catch (e) { /* ignore */ } };
+  const Sync = { mode: 'init', state: '', inflight: false, again: false, timer: 0, loaded: false, lastAct: Date.now(), deferForm: false };
+
+  function touch(field) {
+    S.ft[field] = Math.max(Date.now(), (S.ft[field] || 0) + 1);
+    if (!S.dirty.includes(field)) S.dirty.push(field);
+    save();
+    setStatus(Sync.mode === 'on' ? 'pending' : Sync.state);
+    schedulePush();
+  }
+  const touchLoc = id => touch('e:' + id);
+  function fieldValue(f) {
+    const base = { t: S.ft[f] || Date.now(), by: me.name || '' };
+    if (f === 'settings') return Object.assign(base, { year: S.year, blank: !!S.blank, committee: S.committee });
+    if (f === 'custom') return Object.assign(base, { list: S.custom });
+    if (f === 'typeTpl') return Object.assign(base, { map: S.typeTpl });
+    const id = f.slice(2), e = S.edits[id];
+    return e ? Object.assign(base, { items: e.items || null, notes: e.notes || '' }) : Object.assign(base, { deleted: true });
+  }
+  function applyField(f, v) {
+    if (f === 'settings') { S.year = v.year || S.year; S.blank = !!v.blank; if (Array.isArray(v.committee)) S.committee = v.committee; }
+    else if (f === 'custom') S.custom = Array.isArray(v.list) ? v.list : [];
+    else if (f === 'typeTpl') S.typeTpl = v.map || {};
+    else if (f.startsWith('e:')) {
+      const id = f.slice(2);
+      if (v.deleted) delete S.edits[id];
+      else S.edits[id] = { items: v.items || undefined, notes: v.notes || '', t: v.t, by: v.by || '' };
+    }
+    S.ft[f] = v.t || 0;
+  }
+  function localFields() {
+    return ['settings', 'custom', 'typeTpl'].concat(Object.keys(S.edits).map(id => 'e:' + id));
+  }
+
+  async function api(method, body, keepalive) {
+    const h = { 'Content-Type': 'application/json' };
+    if (me.pin) h['x-team-pin'] = me.pin;
+    const url = 'api/state' + (method === 'GET' && Sync.loaded ? '?rev=' + (S.rev || 0) : '');
+    const r = await fetch(url, { method, headers: h, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', keepalive: !!keepalive });
+    let j = null; try { j = await r.json(); } catch (e) { /* ignore */ }
+    if (r.status === 404 || r.status === 503 || (j && j.error === 'not_configured')) { const e = new Error('local'); e.code = 'local'; throw e; }
+    if (r.status === 401) { const e = new Error('pin'); e.code = 'pin'; throw e; }
+    if (!r.ok || !j) { const e = new Error('net'); e.code = 'net'; throw e; }
+    return j;
+  }
+  function onSyncError(e) {
+    if (e.code === 'local') { Sync.mode = 'local'; setStatus('local'); }
+    else if (e.code === 'pin') { Sync.mode = 'pin'; setStatus('pin'); }
+    else setStatus('offline');
+  }
+
+  async function pull() {
+    if (Sync.mode === 'local' || Sync.mode === 'pin') return;
+    try {
+      const j = await api('GET');
+      if (Sync.mode !== 'on') Sync.mode = 'on';
+      if (j.data) {
+        const changed = [];
+        for (const [f, v] of Object.entries(j.data)) {
+          if (!v || S.dirty.includes(f)) continue;
+          const lt = S.ft[f] || 0;
+          if ((v.t || 0) > lt) { applyField(f, v); changed.push(f); }
+          else if (lt > (v.t || 0)) S.dirty.push(f);      // نسختي أحدث ولم تُرفع بعد
+        }
+        // ما لدي ولا يوجد على الخادم (تعديلات قبل تفعيل المزامنة): يُرفع
+        for (const f of localFields()) if (!(f in j.data) && (S.ft[f] || f.startsWith('e:')) && !S.dirty.includes(f)) S.dirty.push(f);
+        S.rev = j.rev; Sync.loaded = true;
+        save();
+        if (changed.length) refreshViews(changed);
+      }
+      setStatus(S.dirty.length ? 'pending' : 'ok');
+      if (S.dirty.length) schedulePush(50);
+    } catch (e) { onSyncError(e); }
+  }
+  function schedulePush(ms) {
+    if (Sync.mode !== 'on') return;
+    clearTimeout(Sync.timer);
+    Sync.timer = setTimeout(push, ms ?? 700);
+  }
+  async function push() {
+    if (Sync.mode !== 'on' || !S.dirty.length) return;
+    if (Sync.inflight) { Sync.again = true; return; }
+    Sync.inflight = true; setStatus('saving');
+    const fields = S.dirty.slice(), set = {};
+    fields.forEach(f => (set[f] = fieldValue(f)));
+    const sent = Object.fromEntries(fields.map(f => [f, S.ft[f]]));
+    try {
+      const j = await api('POST', { set });
+      S.dirty = S.dirty.filter(f => S.ft[f] !== sent[f]);   // ما تغيّر أثناء الرفع يبقى للدورة التالية
+      if (j.prev === S.rev) S.rev = j.rev;                   // لم يكتب أحد غيري بينهما
+      save();
+      setStatus(S.dirty.length ? 'pending' : 'ok');
+      if (j.prev !== S.rev && j.rev !== S.rev) pull();
+    } catch (e) { onSyncError(e); }
+    finally {
+      Sync.inflight = false;
+      if (Sync.again || S.dirty.length) { Sync.again = false; if (Sync.mode === 'on' && S.dirty.length) schedulePush(400); }
+    }
+  }
+  async function syncNow(showToast) {
+    // لا نعيد حفظ النموذج إلا إذا كان في الشاشة ما يختلف عن المحفوظ (حتى لا نكتب فوق تعديلات عضو آخر)
+    if (current && !$('#viewForm').hidden && JSON.stringify(readRows()) !== JSON.stringify(getItems(current))) setItems(current, readRows());
+    if (Sync.mode === 'pin') return askPin();
+    if (Sync.mode === 'local') { save(); if (showToast) toast('تم الحفظ على هذا الجهاز — المزامنة مع الفريق غير مفعّلة بعد (راجع الإعدادات)'); return; }
+    Sync.mode = 'on';
+    await pull(); await push();
+    if (showToast) toast(Sync.state === 'ok' ? 'تم الحفظ ✓ — التعديلات ظاهرة لكل أعضاء الفريق' : 'لا يوجد اتصال — التعديلات محفوظة على الجهاز وستُرفع تلقائياً عند عودة الاتصال');
+  }
+  /* إعادة رسم ما تغيّر من أعضاء آخرين */
+  function refreshViews(changed) {
+    const inForm = !$('#viewForm').hidden, inSet = !$('#viewSettings').hidden;
+    const focusIn = v => v.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    if (inForm && current && (changed.includes('e:' + current.id) || changed.includes('settings') || changed.includes('typeTpl'))) {
+      if (!findLoc(current.id)) { toast('حُذف هذا القسم من عضو آخر'); go('/'); return; }
+      if (focusIn($('#viewForm'))) { Sync.deferForm = true; toast('عدّل عضو آخر هذا القسم — سيظهر التحديث عند انتهائك من الكتابة'); }
+      else { renderForm(); toast('تم تحديث هذا القسم بتعديلات عضو آخر'); }
+    } else if (inSet && (changed.includes('settings')) && !focusIn($('#viewSettings'))) renderSettings();
+    else if (!$('#viewHome').hidden) renderHome();
+    $('#yearChip').textContent = 'جرد ' + S.year;
+  }
+  const STATUS = {
+    init: ['', '…'],
+    ok: ['ok', '✓ محفوظ للجميع'],
+    pending: ['pend', 'لم يُرفع بعد…'],
+    saving: ['pend', 'جاري الحفظ…'],
+    offline: ['warn', '⚠ غير متصل'],
+    local: ['loc', '✓ محفوظ على الجهاز'],
+    pin: ['warn', '🔒 رمز الفريق']
+  };
+  function setStatus(st) {
+    Sync.state = st;
+    const b = $('#syncBtn'); if (!b) return;
+    const [cls, txt] = STATUS[st] || STATUS.init;
+    b.className = 'sync-pill ' + cls; $('span', b).textContent = txt;
+    const d = $('#syncDetail');
+    if (d) d.innerHTML = {
+      ok: '<b class="ok">المزامنة تعمل ✓</b> — كل تعديل يُحفظ تلقائياً ويظهر لجميع أعضاء الفريق خلال ثوانٍ.',
+      pending: 'هناك تعديلات بانتظار الرفع…', saving: 'جاري رفع التعديلات…',
+      offline: '<b class="warn">لا يوجد اتصال بالخادم.</b> تعديلاتك محفوظة على هذا الجهاز وستُرفع تلقائياً عند عودة الاتصال.',
+      local: '<b class="warn">المزامنة غير مفعّلة بعد.</b> التعديلات تُحفظ على هذا الجهاز فقط. لتفعيلها: Vercel ← المشروع ← Storage ← أنشئ قاعدة <b>Upstash for Redis</b> واربطها بالمشروع ثم أعد النشر (الخطوات في ملف README).',
+      pin: '<b class="warn">أدخل رمز الفريق</b> لتتمكن من الحفظ والمزامنة.'
+    }[st] || '';
+    const pinRow = $('#pinRow'); if (pinRow) pinRow.hidden = !(st === 'pin' || me.pin);
+  }
+  function askPin() {
+    pick('رمز الفريق', `
+      <p class="muted" style="margin:0 0 12px">أدخل رمز الفريق الذي حدّده مدير النظام، واكتب اسمك ليظهر بجانب تعديلاتك.</p>
+      <label><span>رمز الفريق</span><input id="pinIn" type="password" inputmode="numeric" autocomplete="off" value="${esc(me.pin)}"></label>
+      <label><span>اسمك</span><input id="meIn" value="${esc(me.name)}" placeholder="مثال: نديم الشلي"></label>
+      <div class="pick-acts"><button class="btn gold sm" id="pinOk">دخول</button></div>`, el => {
+      $('#pinIn', el).focus();
+      $('#pinOk', el).onclick = async () => {
+        me.pin = $('#pinIn', el).value.trim(); me.name = $('#meIn', el).value.trim(); saveMe();
+        closePick(); Sync.mode = 'on'; Sync.loaded = false; await pull();
+        if (Sync.mode === 'pin') toast('الرمز غير صحيح'); else { toast('تم الدخول ✓'); push(); }
+      };
+    });
+  }
+  function startSync() {
+    setStatus('init');
+    Sync.mode = 'on';
+    pull();
+    setInterval(() => {
+      if (document.visibilityState !== 'visible' || Sync.mode !== 'on') return;
+      if (Date.now() - Sync.lastAct > 15 * 60 * 1000) return;   // لا جلب أثناء الخمول الطويل
+      pull();
+    }, 25000);
+    ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => {
+      const idle = Date.now() - Sync.lastAct > 15 * 60 * 1000;
+      Sync.lastAct = Date.now();
+      if (idle && Sync.mode === 'on') pull();
+    }, { passive: true }));
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Sync.mode !== 'local') { Sync.lastAct = Date.now(); pull(); } });
+    window.addEventListener('online', () => { if (Sync.mode !== 'local') { Sync.mode = Sync.mode === 'pin' ? 'pin' : 'on'; pull(); } });
+    document.addEventListener('focusout', () => setTimeout(() => {
+      if (Sync.deferForm && !$('#viewForm').contains(document.activeElement)) { Sync.deferForm = false; if (current && !$('#viewForm').hidden) renderForm(); }
+    }, 50));
+  }
+  /* رفع أخير عند إغلاق الصفحة */
+  function flushRemote() {
+    if (Sync.mode !== 'on' || !S.dirty.length) return;
+    const set = {}; S.dirty.forEach(f => (set[f] = fieldValue(f)));
+    api('POST', { set }, true).catch(() => {});
+  }
+  const fmtTime = t => { try { return new Date(t).toLocaleString('ar-LY', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
 
   /* ─────────── الأقسام والغرف ─────────── */
   const roomLoc = r => ({ id: 'room-' + r.no, name: `غرفة رقم ${r.no}`, group: 'rooms', room: r });
@@ -94,8 +292,8 @@
   const getNotes = loc => S.edits[loc.id]?.notes || '';
   const isEdited = loc => !!S.edits[loc.id];
   function setItems(loc, items) {
-    S.edits[loc.id] = Object.assign(S.edits[loc.id] || {}, { items, t: Date.now() });
-    save();
+    S.edits[loc.id] = Object.assign(S.edits[loc.id] || {}, { items, t: Date.now(), by: me.name || '' });
+    touchLoc(loc.id);
   }
   function locTitle(loc) {
     if (loc.room) return `غرفة رقم ${loc.room.no}`;
@@ -155,7 +353,7 @@
   function locCard(l) {
     const n = getItems(l).length;
     const g = GROUPS.find(x => x.id === l.group) || GROUPS[4];
-    const tag = isEdited(l) ? '<span class="tag edited">معدَّل</span>' : (l.source ? `<span class="tag">نموذج ${esc(l.source)}</span>` : '<span class="tag">جديد</span>');
+    const tag = isEdited(l) ? `<span class="tag edited">معدَّل${S.edits[l.id].by ? ' · ' + esc(S.edits[l.id].by) : ''}</span>` : (l.source ? `<span class="tag">نموذج ${esc(l.source)}</span>` : '<span class="tag">جديد</span>');
     return `<button class="loc" data-open="${esc(l.id)}"><div class="ic">${icon(LOC_ICON[l.id] || g.ic)}</div>${tag}<h3>${esc(l.name)}</h3><p>${n} بند</p></button>`;
   }
   function roomsView() {
@@ -203,7 +401,7 @@
     const mid = items.filter(i => condCls(i.c) === 'c-mid').length;
     $('#fBadges').innerHTML = `<span class="badge">${items.length} بند</span><span class="badge">إجمالي العدد ${total}</span>` +
       (mid ? `<span class="badge warn">${mid} متوسطة/صيانة</span>` : '') + (bad ? `<span class="badge bad">${bad} غير جيدة/تالفة</span>` : '') +
-      (isEdited(current) ? '<span class="badge ok">محفوظ تلقائياً ✓</span>' : '');
+      (isEdited(current) ? `<span class="badge ok">آخر تعديل${S.edits[current.id].by ? ': ' + esc(S.edits[current.id].by) : ''} · ${esc(fmtTime(S.edits[current.id].t))}</span>` : '');
   }
   function rowHtml(it, idx) {
     const opts = CONDS.map(c => `<option${c.v === it.c ? ' selected' : ''}>${c.v}</option>`).join('') + (CONDS.some(c => c.v === it.c) || !it.c ? '' : `<option selected>${esc(it.c)}</option>`);
@@ -497,11 +695,13 @@
     $('#yearChip').textContent = 'جرد ' + S.year;
     $('#sYear').value = S.year;
     $('#sBlank').checked = !!S.blank;
+    $('#meName').value = me.name; $('#mePin').value = me.pin;
+    setStatus(Sync.state || 'init');
     $('#committee').innerHTML = S.committee.map((m, i) => `<li data-i="${i}"><input class="m-role" value="${esc(m.role)}" placeholder="الصفة"><input class="m-name" value="${esc(m.name)}" placeholder="الاسم"><button class="del" aria-label="حذف"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></li>`).join('');
   }
   function readCommittee() {
     S.committee = $$('#committee li').map(li => ({ role: $('.m-role', li).value.trim(), name: $('.m-name', li).value.trim() }));
-    save();
+    touch('settings');
   }
   function bulkLocs() {
     const scope = $('#bulkScope').value;
@@ -517,6 +717,11 @@
     $('#homeLink').onclick = () => go('/');
     $('#settingsBtn').onclick = () => go('/settings');
     $('#yearChip').onclick = () => go('/settings');
+    $('#syncBtn').onclick = () => syncNow(true);
+    $('#syncNowBtn').onclick = () => syncNow(true);
+    $('#saveCommittee').onclick = () => { readCommittee(); syncNow(true); };
+    $('#meName').addEventListener('input', () => { me.name = $('#meName').value.trim(); saveMe(); });
+    $('#mePin').addEventListener('change', () => { me.pin = $('#mePin').value.trim(); saveMe(); Sync.mode = 'on'; Sync.loaded = false; pull(); });
 
     // الرئيسية
     $('#q').addEventListener('input', renderHome);
@@ -568,8 +773,8 @@
       $('#newName').value = ''; $('#newQty').value = 1; $('#newName').focus();
     });
     $('#notes').addEventListener('input', () => {
-      S.edits[current.id] = Object.assign(S.edits[current.id] || { items: readRows() }, { notes: $('#notes').value, t: Date.now() });
-      save();
+      S.edits[current.id] = Object.assign(S.edits[current.id] || { items: readRows() }, { notes: $('#notes').value, t: Date.now(), by: me.name || '' });
+      touchLoc(current.id);
     });
 
     // الأدوات
@@ -581,16 +786,17 @@
       else if (act === 'share') shareMenu();
       else if (act === 'print') { $('#previewModal').hidden = true; printNow(); }
       else if (act === 'preview') preview();
+      else if (act === 'saveNow') syncNow(true);
       else if (act === 'allGood') { const it = readRows().map(i => ({ ...i, c: 'جيدة' })); setItems(current, it); renderForm(); toast('تم ضبط كل البنود على «جيدة»'); }
       else if (act === 'reset') {
         if (!confirm('استعادة النموذج الأصلي ستحذف تعديلاتك على هذا القسم. متابعة؟')) return;
-        const prev = S.edits[current.id]; delete S.edits[current.id]; save(); renderForm();
-        toast('تمت الاستعادة', () => { S.edits[current.id] = prev; save(); renderForm(); });
+        const prev = S.edits[current.id]; delete S.edits[current.id]; touchLoc(current.id); renderForm();
+        toast('تمت الاستعادة', () => { S.edits[current.id] = prev; touchLoc(current.id); renderForm(); });
       } else if (act === 'applyType') applyToType();
       else if (act === 'copyFrom') copyFrom();
       else if (act === 'deleteLoc') {
         if (!confirm(`حذف القسم «${current.name}» نهائياً؟`)) return;
-        S.custom = S.custom.filter(c => c.id !== current.id); delete S.edits[current.id]; save(); go('/');
+        S.custom = S.custom.filter(c => c.id !== current.id); delete S.edits[current.id]; touch('custom'); touchLoc(current.id); go('/');
       }
     });
     $$('[data-close]').forEach(b => (b.onclick = () => { b.closest('.modal').hidden = true; }));
@@ -598,11 +804,11 @@
     document.addEventListener('keydown', e => { if (e.key === 'Escape') { closePick(); $('#previewModal').hidden = true; } });
 
     // الإعدادات
-    $('#sYear').addEventListener('input', () => { const y = parseInt($('#sYear').value, 10); if (y > 2000 && y < 2200) { S.year = y; save(); $('#yearChip').textContent = 'جرد ' + y; } });
-    $('#sBlank').addEventListener('change', () => { S.blank = $('#sBlank').checked; save(); });
+    $('#sYear').addEventListener('input', () => { const y = parseInt($('#sYear').value, 10); if (y > 2000 && y < 2200) { S.year = y; touch('settings'); $('#yearChip').textContent = 'جرد ' + y; } });
+    $('#sBlank').addEventListener('change', () => { S.blank = $('#sBlank').checked; touch('settings'); });
     $('#committee').addEventListener('input', readCommittee);
     $('#committee').addEventListener('click', e => { const d = e.target.closest('.del'); if (d) { d.closest('li').remove(); readCommittee(); } });
-    $('#addMember').onclick = () => { S.committee.push({ role: 'عضو', name: '' }); save(); renderSettings(); $$('#committee .m-name').pop().focus(); };
+    $('#addMember').onclick = () => { S.committee.push({ role: 'عضو', name: '' }); touch('settings'); renderSettings(); $$('#committee .m-name').pop().focus(); };
     $('#bulkWord').onclick = () => exportAs('word', bulkLocs());
     $('#bulkPdf').onclick = () => exportAs('pdf', bulkLocs());
     $('#backupBtn').onclick = () => download(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' }), `نسخة احتياطية - الجرد السنوي ${S.year}.json`);
@@ -612,13 +818,19 @@
         const d = JSON.parse(await f.text());
         if (d.v !== 1 || !d.edits) throw new Error('bad');
         if (!confirm('سيتم استبدال البيانات الحالية بالنسخة المستوردة. متابعة؟')) return;
-        S = Object.assign(defaults(), d); save(); renderSettings(); toast('تم استيراد النسخة الاحتياطية');
+        const oldIds = Object.keys(S.edits), keep = { rev: S.rev };
+        S = Object.assign(defaults(), d, { ft: {}, dirty: [], rev: keep.rev });
+        ['settings', 'custom', 'typeTpl'].concat([...new Set(oldIds.concat(Object.keys(S.edits)))].map(id => 'e:' + id)).forEach(touch);
+        renderSettings(); toast('تم استيراد النسخة الاحتياطية');
       } catch (err) { toast('الملف غير صالح'); }
       e.target.value = '';
     };
     $('#wipeBtn').onclick = () => {
-      if (!confirm('مسح كل التعديلات والأقسام المضافة والعودة للنماذج الأصلية؟')) return;
-      S = defaults(); save(); renderSettings(); toast('تم المسح');
+      if (!confirm('مسح كل التعديلات والأقسام المضافة والعودة للنماذج الأصلية؟ (يُطبَّق على جميع أعضاء الفريق)')) return;
+      const oldIds = Object.keys(S.edits), rev = S.rev;
+      S = Object.assign(defaults(), { rev });
+      ['settings', 'custom', 'typeTpl'].concat(oldIds.map(id => 'e:' + id)).forEach(touch);
+      renderSettings(); toast('تم المسح');
     };
     window.addEventListener('afterprint', () => { $('#printArea').innerHTML = ''; });
   }
@@ -633,8 +845,8 @@
         const name = $('#nlName', el).value.trim(); if (!name) return $('#nlName', el).focus();
         const id = 'c-' + Date.now().toString(36);
         S.custom.push({ id, name, group: $('#nlGroup', el).value });
-        S.edits[id] = { items: [], t: Date.now() };
-        save(); closePick(); go('/loc/' + id);
+        S.edits[id] = { items: [], t: Date.now(), by: me.name || '' };
+        touch('custom'); touchLoc(id); closePick(); go('/loc/' + id);
       };
     });
   }
@@ -644,9 +856,9 @@
     if (!confirm(`سيتم اعتماد قائمة هذه الغرفة لكل غرف «${t}» (${others.length} غرفة أخرى)، وستُستبدل أي تعديلات سابقة عليها. متابعة؟`)) return;
     const items = readRows();
     S.typeTpl[t] = clone(items);
-    others.forEach(l => delete S.edits[l.id]);
+    touch('typeTpl');
+    others.forEach(l => { if (S.edits[l.id]) { delete S.edits[l.id]; touchLoc(l.id); } });
     setItems(current, items);
-    save();
     toast(`تم التطبيق على ${others.length} غرفة`);
   }
   function copyFrom() {
@@ -679,10 +891,11 @@
     // طلب تخزين دائم كي لا يمسح المتصفح البيانات تلقائياً
     try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* ignore */ }
     // حفظ أخير عند إغلاق الصفحة أو الانتقال لتطبيق آخر
-    const flush = () => { if (current && !$('#viewForm').hidden) { try { S.edits[current.id] && (S.edits[current.id].items = readRows()); } catch (e) { /* ignore */ } } save(); };
+    const flush = () => { save(); flushRemote(); };
     window.addEventListener('pagehide', flush);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
     if (!storageWorks()) $('#storageWarn').hidden = false;
+    startSync();
   }
   init();
 })();

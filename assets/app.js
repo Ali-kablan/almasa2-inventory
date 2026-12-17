@@ -56,11 +56,23 @@
     try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v === 1) return Object.assign(defaults(), s); } catch (e) { /* ignore */ }
     return defaults();
   }
-  let saveT;
-  function save(now) {
-    clearTimeout(saveT);
-    const w = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('تعذّر الحفظ في هذا الجهاز'); } };
-    now ? w() : (saveT = setTimeout(w, 250));
+  /* الحفظ فوري عند كل تعديل (بدون تأخير) حتى لا يضيع أي تغيير عند إغلاق الصفحة أو تحديثها */
+  let storageOk = true, savedT;
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(S));
+      storageOk = true;
+      const ind = $('#saveInd');
+      if (ind) { ind.hidden = false; ind.classList.remove('pop'); void ind.offsetWidth; ind.classList.add('pop'); clearTimeout(savedT); savedT = setTimeout(() => (ind.hidden = true), 1600); }
+    } catch (e) {
+      if (storageOk) toast('تعذّر الحفظ في هذا المتصفح — احفظ نسخة احتياطية من الإعدادات');
+      storageOk = false;
+    }
+  }
+  /* هل يسمح المتصفح بالحفظ؟ (وضع التصفح الخاص أو متصفحات داخل التطبيقات قد تمنعه) */
+  function storageWorks() {
+    try { const k = KEY + '-test'; localStorage.setItem(k, '1'); const ok = localStorage.getItem(k) === '1'; localStorage.removeItem(k); return ok; }
+    catch (e) { return false; }
   }
 
   /* ─────────── الأقسام والغرف ─────────── */
@@ -572,13 +584,13 @@
       else if (act === 'allGood') { const it = readRows().map(i => ({ ...i, c: 'جيدة' })); setItems(current, it); renderForm(); toast('تم ضبط كل البنود على «جيدة»'); }
       else if (act === 'reset') {
         if (!confirm('استعادة النموذج الأصلي ستحذف تعديلاتك على هذا القسم. متابعة؟')) return;
-        const prev = S.edits[current.id]; delete S.edits[current.id]; save(true); renderForm();
-        toast('تمت الاستعادة', () => { S.edits[current.id] = prev; save(true); renderForm(); });
+        const prev = S.edits[current.id]; delete S.edits[current.id]; save(); renderForm();
+        toast('تمت الاستعادة', () => { S.edits[current.id] = prev; save(); renderForm(); });
       } else if (act === 'applyType') applyToType();
       else if (act === 'copyFrom') copyFrom();
       else if (act === 'deleteLoc') {
         if (!confirm(`حذف القسم «${current.name}» نهائياً؟`)) return;
-        S.custom = S.custom.filter(c => c.id !== current.id); delete S.edits[current.id]; save(true); go('/');
+        S.custom = S.custom.filter(c => c.id !== current.id); delete S.edits[current.id]; save(); go('/');
       }
     });
     $$('[data-close]').forEach(b => (b.onclick = () => { b.closest('.modal').hidden = true; }));
@@ -586,7 +598,7 @@
     document.addEventListener('keydown', e => { if (e.key === 'Escape') { closePick(); $('#previewModal').hidden = true; } });
 
     // الإعدادات
-    $('#sYear').addEventListener('change', () => { const y = parseInt($('#sYear').value, 10); if (y > 2000 && y < 2200) { S.year = y; save(); $('#yearChip').textContent = 'جرد ' + y; } });
+    $('#sYear').addEventListener('input', () => { const y = parseInt($('#sYear').value, 10); if (y > 2000 && y < 2200) { S.year = y; save(); $('#yearChip').textContent = 'جرد ' + y; } });
     $('#sBlank').addEventListener('change', () => { S.blank = $('#sBlank').checked; save(); });
     $('#committee').addEventListener('input', readCommittee);
     $('#committee').addEventListener('click', e => { const d = e.target.closest('.del'); if (d) { d.closest('li').remove(); readCommittee(); } });
@@ -600,13 +612,13 @@
         const d = JSON.parse(await f.text());
         if (d.v !== 1 || !d.edits) throw new Error('bad');
         if (!confirm('سيتم استبدال البيانات الحالية بالنسخة المستوردة. متابعة؟')) return;
-        S = Object.assign(defaults(), d); save(true); renderSettings(); toast('تم استيراد النسخة الاحتياطية');
+        S = Object.assign(defaults(), d); save(); renderSettings(); toast('تم استيراد النسخة الاحتياطية');
       } catch (err) { toast('الملف غير صالح'); }
       e.target.value = '';
     };
     $('#wipeBtn').onclick = () => {
       if (!confirm('مسح كل التعديلات والأقسام المضافة والعودة للنماذج الأصلية؟')) return;
-      S = defaults(); save(true); renderSettings(); toast('تم المسح');
+      S = defaults(); save(); renderSettings(); toast('تم المسح');
     };
     window.addEventListener('afterprint', () => { $('#printArea').innerHTML = ''; });
   }
@@ -622,7 +634,7 @@
         const id = 'c-' + Date.now().toString(36);
         S.custom.push({ id, name, group: $('#nlGroup', el).value });
         S.edits[id] = { items: [], t: Date.now() };
-        save(true); closePick(); go('/loc/' + id);
+        save(); closePick(); go('/loc/' + id);
       };
     });
   }
@@ -634,7 +646,7 @@
     S.typeTpl[t] = clone(items);
     others.forEach(l => delete S.edits[l.id]);
     setItems(current, items);
-    save(true);
+    save();
     toast(`تم التطبيق على ${others.length} غرفة`);
   }
   function copyFrom() {
@@ -664,6 +676,13 @@
     S = load();
     bind();
     route();
+    // طلب تخزين دائم كي لا يمسح المتصفح البيانات تلقائياً
+    try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* ignore */ }
+    // حفظ أخير عند إغلاق الصفحة أو الانتقال لتطبيق آخر
+    const flush = () => { if (current && !$('#viewForm').hidden) { try { S.edits[current.id] && (S.edits[current.id].items = readRows()); } catch (e) { /* ignore */ } } save(); };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+    if (!storageWorks()) $('#storageWarn').hidden = false;
   }
   init();
 })();

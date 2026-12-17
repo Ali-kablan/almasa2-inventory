@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>الجرد السنوي | فندق الماسة 2</title>
+  <meta name="description" content="تطبيق الجرد السنوي لفندق الماسة 2 — إعداد نماذج جرد الغرف والمطعم والمقهى وتصديرها Word و PDF ومشاركتها على واتساب. تصميم وتطوير المهندس علي كبلان.">
+  <meta name="author" content="المهندس علي كبلان — Eng. Ali Kablan">
+  <meta name="theme-color" content="#0c0b09">
+  <link rel="icon" href="assets/logo.png">
+  <link rel="apple-touch-icon" href="assets/logo.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preload" href="assets/fonts/cairo-arabic-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/fonts.css">
+  <link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+  <div class="bg-deco" aria-hidden="true"></div>
+
+  <!-- ═══════════ الرأس ═══════════ -->
+  <header class="app-head" id="appHead">
+    <button class="icon-btn" id="backBtn" hidden aria-label="رجوع">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
+    <div class="head-brand" id="homeLink" role="button" tabindex="0">
+      <img src="assets/logo.png" alt="" class="head-logo">
+      <div>
+        <strong class="gold-text">الجرد السنوي</strong>
+        <small>فندق الماسة 2</small>
+      </div>
+    </div>
+    <div class="head-acts">
+      <span class="year-chip" id="yearChip"></span>
+      <button class="icon-btn" id="settingsBtn" aria-label="الإعدادات">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ═══════════ الرئيسية ═══════════ -->
+  <main id="viewHome" class="view">
+    <section class="hero">
+      <div class="logo-wrap"><img src="assets/logo.png" alt="شعار فندق الماسة 2" class="logo"></div>
+      <p class="kicker">ANNUAL INVENTORY · HOTEL</p>
+      <h1 class="hero-title">الجرد السنوي</h1>
+      <div class="deco-rule" aria-hidden="true"><span></span><i></i><span></span></div>
+      <p class="hero-sub">فندق الماسة 2 — اختر القسم أو الغرفة، عدّل البنود، ثم صدّر النموذج <b>Word</b> أو <b>PDF</b> وشاركه على واتساب.</p>
+      <div class="stats" id="stats"></div>
+    </section>
+
+    <div class="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+      <input id="q" type="search" placeholder="ابحث عن قسم أو رقم غرفة أو صنف…" autocomplete="off">
+    </div>
+
+    <nav class="tabs" id="tabs" role="tablist"></nav>
+    <section id="homeBody"></section>
+  </main>
+
+  <!-- ═══════════ نموذج الجرد ═══════════ -->
+  <main id="viewForm" class="view" hidden>
+    <section class="form-head">
+      <p class="kicker" id="fKicker"></p>
+      <h1 id="fTitle"></h1>
+      <p class="muted" id="fMeta"></p>
+      <div class="form-badges" id="fBadges"></div>
+    </section>
+
+    <div class="toolbar" id="toolbar">
+      <button class="btn gold" data-act="pdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 15h6M9 18h4"/></svg>PDF</button>
+      <button class="btn gold" data-act="word"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M8.5 12l1.2 5 1.3-3.5 1.3 3.5 1.2-5"/></svg>Word</button>
+      <button class="btn wa" data-act="share"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.1 5.1 0 0 0 1.1 2.7 11.6 11.6 0 0 0 4.5 3.9c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .1-1.3c0-.1-.2-.2-.4-.3z"/></svg>واتساب</button>
+      <button class="btn ghost" data-act="print"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/></svg>طباعة</button>
+      <button class="btn ghost" data-act="preview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>معاينة</button>
+    </div>
+
+    <div class="table-card">
+      <div class="t-head">
+        <span>ت</span><span>بيان الصنف</span><span>العدد</span><span>حالة الصنف</span><span></span>
+      </div>
+      <ol id="rows" class="rows"></ol>
+      <p class="empty" id="emptyRows" hidden>لا توجد بنود بعد — أضف أول بند من الأسفل.</p>
+    </div>
+
+    <form class="add-row" id="addForm" autocomplete="off">
+      <input id="newName" list="allNames" placeholder="اسم البند الجديد… (مثال: شاشة 55 بوصة)" required>
+      <input id="newQty" type="number" min="0" inputmode="numeric" placeholder="العدد" value="1">
+      <button class="btn gold" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>إضافة بند</button>
+    </form>
+    <datalist id="allNames"></datalist>
+
+    <label class="notes">
+      <span>ملاحظات اللجنة (تظهر أسفل النموذج)</span>
+      <textarea id="notes" rows="2" placeholder="اختياري…"></textarea>
+    </label>
+
+    <div class="more-acts" id="moreActs">
+      <button class="btn ghost sm" data-act="allGood">كل البنود «جيدة»</button>
+      <button class="btn ghost sm" data-act="applyType" id="applyTypeBtn" hidden>تطبيق هذه القائمة على كل الغرف من نفس النوع</button>
+      <button class="btn ghost sm" data-act="copyFrom">نسخ بنود من قسم آخر</button>
+      <button class="btn ghost sm danger" data-act="reset">استعادة النموذج الأصلي</button>
+      <button class="btn ghost sm danger" data-act="deleteLoc" id="deleteLocBtn" hidden>حذف هذا القسم</button>
+    </div>
+  </main>
+
+  <!-- ═══════════ الإعدادات ═══════════ -->
+  <main id="viewSettings" class="view" hidden>
+    <section class="form-head">
+      <p class="kicker">SETTINGS</p>
+      <h1>الإعدادات</h1>
+    </section>
+
+    <div class="card">
+      <h3>سنة الجرد</h3>
+      <div class="row-inline">
+        <input id="sYear" type="number" min="2020" max="2100" inputmode="numeric">
+        <label class="check"><input type="checkbox" id="sBlank"> إضافة أسطر فارغة للكتابة اليدوية في النموذج المطبوع</label>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>لجنة الجرد <small class="muted">(تظهر أسماؤهم وخانات التوقيع أسفل كل نموذج)</small></h3>
+      <ol id="committee" class="committee"></ol>
+      <button class="btn ghost sm" id="addMember"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>إضافة عضو</button>
+    </div>
+
+    <div class="card">
+      <h3>تصدير جميع النماذج دفعة واحدة</h3>
+      <p class="muted">ملف واحد يضم كل الأقسام المختارة، كل قسم في صفحة مستقلة.</p>
+      <div class="row-inline">
+        <select id="bulkScope">
+          <option value="facilities">كل الأقسام (بدون الغرف)</option>
+          <option value="rooms">كل الغرف</option>
+          <option value="all">الكل (الأقسام + الغرف)</option>
+        </select>
+        <button class="btn gold" id="bulkWord">Word</button>
+        <button class="btn gold" id="bulkPdf">PDF</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>النسخ الاحتياطي</h3>
+      <p class="muted">التعديلات تُحفظ تلقائياً في هذا الجهاز. لنقلها إلى جهاز آخر احفظ نسخة ثم استوردها هناك.</p>
+      <div class="row-inline">
+        <button class="btn ghost" id="backupBtn">حفظ نسخة احتياطية</button>
+        <label class="btn ghost file-btn">استيراد نسخة<input type="file" id="restoreFile" accept="application/json,.json" hidden></label>
+        <button class="btn ghost danger" id="wipeBtn">مسح كل التعديلات</button>
+      </div>
+    </div>
+
+    <div class="card credit-card">
+      <img src="assets/logo.png" alt="">
+      <div>
+        <b>الجرد السنوي — فندق الماسة 2</b>
+        <p>تصميم وتطوير: <strong class="gold-text">المهندس علي كبلان</strong><br><span class="latin">Designed &amp; developed by Eng. Ali Kablan</span></p>
+      </div>
+    </div>
+  </main>
+
+  <!-- ═══════════ نافذة المعاينة ═══════════ -->
+  <div class="modal" id="previewModal" hidden>
+    <div class="modal-bar">
+      <button class="btn ghost sm" data-close>إغلاق</button>
+      <span class="muted">معاينة النموذج كما سيُطبع (A4)</span>
+      <button class="btn gold sm" data-act="print">طباعة</button>
+    </div>
+    <div class="modal-body"><div id="previewHost" class="sheet-host"></div></div>
+  </div>
+
+  <!-- نافذة اختيار -->
+  <div class="modal pick" id="pickModal" hidden>
+    <div class="pick-card">
+      <h3 id="pickTitle"></h3>
+      <div id="pickBody"></div>
+      <div class="pick-acts"><button class="btn ghost sm" data-close>إلغاء</button></div>
+    </div>
+  </div>
+
+  <!-- منطقة الطباعة -->
+  <div id="printArea" aria-hidden="true"></div>
+
+  <div id="toast" class="toast" hidden></div>
+  <div id="busy" class="busy" hidden><img src="assets/logo.png" alt=""><span id="busyText">جاري التجهيز…</span></div>
+
+  <footer class="app-foot">
+    <div class="deco-rule" aria-hidden="true"><span></span><i></i><span></span></div>
+    <p>الجرد السنوي · فندق الماسة 2</p>
+    <p class="by">تصميم وتطوير <strong class="gold-text">المهندس علي كبلان</strong></p>
+    <p class="latin">Designed &amp; developed by Eng. Ali Kablan</p>
+  </footer>
+
+  <script src="assets/rooms.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>

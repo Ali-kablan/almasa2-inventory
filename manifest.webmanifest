@@ -1,0 +1,12 @@
+{
+  "name": "الجرد السنوي — فندق الماسة 2",
+  "short_name": "جرد الماسة 2",
+  "description": "تطبيق الجرد السنوي لفندق الماسة 2 — تصميم وتطوير المهندس علي كبلان",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0c0b09",
+  "theme_color": "#0c0b09",
+  "icons": [{ "src": "assets/logo.png", "sizes": "120x104", "type": "image/png" }]
+}

@@ -28,7 +28,7 @@
  "locations": [
   {
    "id": "lobby",
-   "name": "بهو الاستقبال",
+   "name": "لوبي الاستقبال",
    "group": "public",
    "items": [
     {

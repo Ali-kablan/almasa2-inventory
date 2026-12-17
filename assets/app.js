@@ -353,7 +353,7 @@
   function locCard(l) {
     const n = getItems(l).length;
     const g = GROUPS.find(x => x.id === l.group) || GROUPS[4];
-    const tag = isEdited(l) ? `<span class="tag edited">معدَّل${S.edits[l.id].by ? ' · ' + esc(S.edits[l.id].by) : ''}</span>` : (l.source ? `<span class="tag">نموذج ${esc(l.source)}</span>` : '<span class="tag">جديد</span>');
+    const tag = isEdited(l) ? `<span class="tag edited">معدَّل${S.edits[l.id].by ? ' · ' + esc(S.edits[l.id].by) : ''}</span>` : (l.source ? `<span class="tag">نموذج جاهز</span>` : '<span class="tag">جديد</span>');
     return `<button class="loc" data-open="${esc(l.id)}"><div class="ic">${icon(LOC_ICON[l.id] || g.ic)}</div>${tag}<h3>${esc(l.name)}</h3><p>${n} بند</p></button>`;
   }
   function roomsView() {
